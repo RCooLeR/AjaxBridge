@@ -674,6 +674,8 @@ func (c *stubClient) Unsubscribe(...string) paho.Token {
 
 func (c *stubClient) AddRoute(string, paho.MessageHandler) {}
 
+func (c *stubClient) DeleteRoute(string) {}
+
 func (c *stubClient) OptionsReader() paho.ClientOptionsReader {
 	return paho.ClientOptionsReader{}
 }
