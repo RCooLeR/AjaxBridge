@@ -1,12 +1,39 @@
-# AjaxBridge
-
 ![AjaxBridge overview](https://raw.githubusercontent.com/RCooLeR/AjaxBridge/master/bridge/ajax-bridge.png)
 
-AjaxBridge is a small bridge for Ajax security hubs. It receives SIA DC-09 events, keeps the current alarm and zone state in memory, and exposes it through HTTP JSON, Prometheus metrics, MQTT state, and Home Assistant MQTT Discovery.
+## Quick overview
+
+AjaxBridge is a small unofficial bridge for Ajax security hubs. It receives SIA DC-09 events, keeps the current alarm and zone state in memory, and exposes it through HTTP JSON, Prometheus metrics, MQTT state, and Home Assistant MQTT Discovery.
 
 It is useful when you want one lightweight container to feed monitoring, dashboards, and Home Assistant from Ajax SIA events without adding a database.
 
-## Docker Compose
+- Signed images for `linux/amd64` and `linux/arm64`.
+- Published as `rcooler/ajax-bridge`. `rcooler/ajax2prometheus` is the former name and receives the same images; new installations should use `rcooler/ajax-bridge`.
+- Source, documentation, Home Assistant cards and releases: [GitHub](https://github.com/RCooLeR/AjaxBridge)
+
+## [Changelog](https://github.com/RCooLeR/AjaxBridge/blob/master/CHANGELOG.md)
+
+### 2.1.2 - 2026-11-11
+
+- Updated Go to 1.27.4, including the `net/http` fix for CVE-2026-97054, and refreshed Go dependencies.
+- Refreshed the digest-pinned Go builder and Alpine 3.24.3 runtime images.
+- Updated the card toolchain (Node.js 24.22.2, React 19.3.1, Vite 8.3.6).
+- No migration from 2.1.1: device mappings, MQTT topics, Home Assistant identities and stored state formats are unchanged.
+- [2.1.2 release notes](https://github.com/RCooLeR/AjaxBridge/blob/master/bridge/docs/releases/2.1.2.md)
+
+### 2.1.1 - 2026-10-12
+
+- MQTT discovery and cached state are republished after Home Assistant announces it is online, without replaying actuator commands.
+- Added an opt-in source ID that isolates additional installations: separate data paths, MQTT and Home Assistant identities, Prometheus labels and dashboard filters.
+- Added an optional Jeedom Docker runtime with an external MySQL 8.4 server.
+- A Transmitter's physical-input events are published as a generic `input_alarm` binary state.
+- Updated Go to 1.27.2 and Vite to 8.3.3 with their security fixes.
+- [2.1.1 release notes](https://github.com/RCooLeR/AjaxBridge/blob/master/bridge/docs/releases/2.1.1.md)
+
+Full history: [CHANGELOG.md](https://github.com/RCooLeR/AjaxBridge/blob/master/CHANGELOG.md) · [GitHub Releases](https://github.com/RCooLeR/AjaxBridge/releases)
+
+## Installation
+
+### Docker Compose
 
 ```yaml
 services:
@@ -31,6 +58,34 @@ services:
       - ./data:/data
 ```
 
-Configure the Ajax hub to send SIA DC-09 events to the host running this container on port `8099`, then check `http://localhost:8080/healthz` and `http://localhost:8080/state`.
+### Ajax hub
 
-Source, documentation, and releases: [github.com/RCooLeR/AjaxBridge](https://github.com/RCooLeR/AjaxBridge)
+Configure the Ajax hub to send SIA DC-09 events to the host running this container on port `8099`, with the account/object number set in `AJAXBRIDGE_ACCOUNT`. Then check `http://localhost:8080/healthz` and `http://localhost:8080/state`.
+
+Details: [SIA setup](https://github.com/RCooLeR/AjaxBridge/blob/master/bridge/docs/sia.md) · [Home Assistant](https://github.com/RCooLeR/AjaxBridge/blob/master/bridge/docs/home-assistant.md)
+
+### Prometheus scrape job
+
+```yaml
+  - job_name: 'ajaxbridge'
+    static_configs:
+      - targets: ['ajaxbridge:8080']
+```
+
+### Endpoints
+
+```text
+http://localhost:8080/metrics
+http://localhost:8080/healthz
+http://localhost:8080/state
+```
+
+## PS
+
+- The HTTP listener, including the admin page, has no authentication. Keep port `8080` on a private network.
+- Running more than one installation (house, apartment) against one broker: [multiple installations](https://github.com/RCooLeR/AjaxBridge/blob/master/bridge/docs/multiple-installations.md).
+- The optional Jeedom plugin patch ships as a separate release asset and keeps its upstream licenses; the MIT license does not cover it.
+
+## Legal
+
+MIT licensed. AjaxBridge is an unofficial DIY open-source project and is not affiliated with, endorsed by, or sponsored by Ajax Systems. Ajax, Ajax Systems, and related product names are trademarks of their respective owners and are used only to describe compatibility and integration.
