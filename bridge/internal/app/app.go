@@ -29,20 +29,21 @@ import (
 )
 
 type App struct {
-	cfg       config.Config
-	log       zerolog.Logger
-	store     *store.Store
-	state     *state.Engine
-	devices   *devicecatalog.Catalog
-	metrics   *metrics.Metrics
-	parser    *sia.Parser
-	responder *sia.Responder
-	forwarder *forward.Group
-	mqtt      *hamqtt.Publisher
-	mqttQueue chan hamqtt.Update
-	notifier  *notifications.Manager
-	jeedom    *jeedom.Store
-	jeedomPub *jeedom.Publisher
+	cfg         config.Config
+	log         zerolog.Logger
+	store       *store.Store
+	state       *state.Engine
+	devices     *devicecatalog.Catalog
+	metrics     *metrics.Metrics
+	parser      *sia.Parser
+	responder   *sia.Responder
+	forwarder   *forward.Group
+	mqtt        *hamqtt.Publisher
+	mqttQueueMu sync.Mutex
+	mqttQueue   chan hamqtt.Update
+	notifier    *notifications.Manager
+	jeedom      *jeedom.Store
+	jeedomPub   *jeedom.Publisher
 
 	jeedomQueueMu sync.Mutex
 	jeedomQueue   chan jeedomPublishBatch
@@ -220,6 +221,11 @@ func Run(parent context.Context, cfg config.Config, log zerolog.Logger) error {
 		application.handleCatalogChanged,
 	)
 	httpServer.SetSourceID(cfg.SourceID)
+	httpAuthToken, err := cfg.ResolveHTTPAuthToken()
+	if err != nil {
+		return err
+	}
+	httpServer.SetAuthToken(httpAuthToken)
 	siaServer := sia.NewServer(cfg.SIAListenAddr, cfg.ReadTimeout, application.handleSIAFrame, log.With().Str("component", "sia").Logger())
 
 	if cfg.JeedomEnabled && mqttPublisher != nil {
@@ -266,9 +272,13 @@ func Run(parent context.Context, cfg config.Config, log zerolog.Logger) error {
 			application.publishQueuedJeedomDevices(ctx)
 		})
 	}
-	go application.refreshOnline(ctx)
+	wg.Go(func() {
+		application.refreshOnline(ctx)
+	})
 	if application.mqtt != nil {
-		go application.publishMQTTSnapshots(ctx)
+		wg.Go(func() {
+			application.publishMQTTSnapshots(ctx)
+		})
 		initialSnapshot := stateEngine.Snapshot()
 		application.enqueueMQTTUpdate(hamqtt.Update{
 			Accounts: initialSnapshot.Accounts,
@@ -597,19 +607,60 @@ func (a *App) enqueueMQTTUpdate(update hamqtt.Update) {
 	if a.mqtt == nil || a.mqttQueue == nil {
 		return
 	}
+	a.mqttQueueMu.Lock()
+	defer a.mqttQueueMu.Unlock()
 	select {
-	case a.mqttQueue <- update:
-		return
-	default:
-	}
-	select {
-	case <-a.mqttQueue:
+	case prev := <-a.mqttQueue:
+		update = mergeMQTTUpdates(prev, update)
 	default:
 	}
 	select {
 	case a.mqttQueue <- update:
 	default:
 	}
+}
+
+func mergeMQTTUpdates(prev, next hamqtt.Update) hamqtt.Update {
+	merged := hamqtt.Update{
+		Revision: max(prev.Revision, next.Revision),
+	}
+	if len(prev.Accounts) > 0 || len(next.Accounts) > 0 {
+		accounts := make([]state.Account, 0, len(prev.Accounts)+len(next.Accounts))
+		indexByAccount := make(map[string]int, len(prev.Accounts)+len(next.Accounts))
+		for _, account := range prev.Accounts {
+			indexByAccount[account.Account] = len(accounts)
+			accounts = append(accounts, account)
+		}
+		for _, account := range next.Accounts {
+			if idx, ok := indexByAccount[account.Account]; ok {
+				accounts[idx] = account
+			} else {
+				indexByAccount[account.Account] = len(accounts)
+				accounts = append(accounts, account)
+			}
+		}
+		merged.Accounts = accounts
+	}
+	if len(prev.Zones) > 0 || len(next.Zones) > 0 {
+		zones := make([]state.Zone, 0, len(prev.Zones)+len(next.Zones))
+		indexByZone := make(map[string]int, len(prev.Zones)+len(next.Zones))
+		for _, zone := range prev.Zones {
+			key := zone.Account + "\x00" + zone.Zone
+			indexByZone[key] = len(zones)
+			zones = append(zones, zone)
+		}
+		for _, zone := range next.Zones {
+			key := zone.Account + "\x00" + zone.Zone
+			if idx, ok := indexByZone[key]; ok {
+				zones[idx] = zone
+			} else {
+				indexByZone[key] = len(zones)
+				zones = append(zones, zone)
+			}
+		}
+		merged.Zones = zones
+	}
+	return merged
 }
 
 func (a *App) publishMQTTSnapshots(ctx context.Context) {

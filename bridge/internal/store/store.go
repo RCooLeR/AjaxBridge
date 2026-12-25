@@ -41,6 +41,8 @@ type EventRecord struct {
 	Encrypted   bool               `json:"encrypted"`
 }
 
+const maxStoredEvents = 5000
+
 type Store struct {
 	mu     sync.RWMutex
 	nextID uint64
@@ -98,6 +100,11 @@ func (s *Store) AppendEvent(ctx context.Context, evt event.Normalized) error {
 		ParseError:  evt.ParseError,
 		Encrypted:   evt.Encrypted,
 	})
+	if len(s.events) > maxStoredEvents {
+		trimmed := make([]EventRecord, maxStoredEvents)
+		copy(trimmed, s.events[len(s.events)-maxStoredEvents:])
+		s.events = trimmed
+	}
 	return nil
 }
 

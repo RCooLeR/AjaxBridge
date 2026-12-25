@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/RCooLeR/AjaxBridge/internal/devicecatalog"
+	"github.com/RCooLeR/AjaxBridge/internal/jeedom"
 	"github.com/RCooLeR/AjaxBridge/internal/state"
+	"github.com/rs/zerolog"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
@@ -175,6 +177,57 @@ func TestAdminHTMLBuildsNotificationMetricsFromDefaultsAndCommands(t *testing.T)
 		if !strings.Contains(adminHTML, want) {
 			t.Errorf("admin HTML is missing %q", want)
 		}
+	}
+}
+
+func TestRequireAuthOptionalAndStrict(t *testing.T) {
+	called := 0
+	okHandler := func(w http.ResponseWriter, _ *http.Request) {
+		called++
+		w.WriteHeader(http.StatusNoContent)
+	}
+
+	openServer := &Server{}
+	rec := httptest.NewRecorder()
+	openServer.requireAuth(okHandler)(rec, httptest.NewRequest(http.MethodGet, "/admin", nil))
+	if rec.Code != http.StatusNoContent || called != 1 {
+		t.Fatalf("open server: code=%d called=%d, want 204/1", rec.Code, called)
+	}
+
+	authServer := &Server{}
+	authServer.SetAuthToken("secret-token")
+
+	rec = httptest.NewRecorder()
+	authServer.requireAuth(okHandler)(rec, httptest.NewRequest(http.MethodGet, "/admin", nil))
+	if rec.Code != http.StatusUnauthorized || called != 1 {
+		t.Fatalf("missing header: code=%d called=%d, want 401/1", rec.Code, called)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req.Header.Set("Authorization", "Bearer wrong-token")
+	rec = httptest.NewRecorder()
+	authServer.requireAuth(okHandler)(rec, req)
+	if rec.Code != http.StatusUnauthorized || called != 1 {
+		t.Fatalf("wrong token: code=%d called=%d, want 401/1", rec.Code, called)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/admin", nil)
+	req.Header.Set("Authorization", "Bearer secret-token")
+	rec = httptest.NewRecorder()
+	authServer.requireAuth(okHandler)(rec, req)
+	if rec.Code != http.StatusNoContent || called != 2 {
+		t.Fatalf("valid token: code=%d called=%d, want 204/2", rec.Code, called)
+	}
+}
+
+func TestJeedomControlRejectsQueryStringActionWithoutJSONBody(t *testing.T) {
+	ctrl := jeedom.NewController(jeedom.ControllerConfig{Enabled: true}, jeedom.NewStore("keep_last"), nil, zerolog.Nop())
+	server := &Server{jeedomController: ctrl}
+	req := httptest.NewRequest(http.MethodPost, "/jeedom/devices/relay/control?action=on", nil)
+	rec := httptest.NewRecorder()
+	server.jeedomControl(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("query-only control status = %d, want 400", rec.Code)
 	}
 }
 

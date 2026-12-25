@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"sync"
 	"time"
 )
+
+const maxSIAResponseBytes = 8192
 
 const (
 	StatusDisabled      = "disabled"
@@ -161,6 +164,10 @@ func (f *Forwarder) Send(ctx context.Context, raw []byte) (result Result) {
 		return result
 	}
 	defer conn.Close()
+	stopConn := context.AfterFunc(ctx, func() {
+		_ = conn.Close()
+	})
+	defer stopConn()
 
 	_ = conn.SetDeadline(time.Now().Add(f.timeout))
 	if _, err := conn.Write(raw); err != nil {
@@ -169,7 +176,7 @@ func (f *Forwarder) Send(ctx context.Context, raw []byte) (result Result) {
 		return result
 	}
 
-	response, err := bufio.NewReader(conn).ReadBytes('\r')
+	response, err := bufio.NewReader(io.LimitReader(conn, maxSIAResponseBytes)).ReadBytes('\r')
 	if err != nil && len(response) == 0 {
 		result.Status = classifyNetworkError(err, StatusReadError)
 		result.Error = err.Error()

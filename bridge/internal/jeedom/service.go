@@ -68,6 +68,13 @@ func (s *Service) SetObserver(observer UpdateObserver) {
 	}
 }
 
+type queuedMQTTMessage struct {
+	topic   string
+	payload []byte
+}
+
+const maxQueuedMQTTMessages = 512
+
 func (s *Service) Start(ctx context.Context) error {
 	if s == nil || s.subscriber == nil {
 		return nil
@@ -81,6 +88,7 @@ func (s *Service) Start(ctx context.Context) error {
 	if s.controller != nil && s.controller.Enabled() {
 		topics = appendUniqueTopic(topics, s.controller.CommandTopicPattern())
 	}
+	queue := make(chan queuedMQTTMessage, maxQueuedMQTTMessages)
 	for _, topic := range topics {
 		if err := s.subscriber.Subscribe(ctx, topic, func(topic string, payload []byte) {
 			select {
@@ -88,11 +96,29 @@ func (s *Service) Start(ctx context.Context) error {
 				return
 			default:
 			}
-			go s.HandleMessage(ctx, topic, payload)
+			msg := queuedMQTTMessage{
+				topic:   topic,
+				payload: append([]byte(nil), payload...),
+			}
+			select {
+			case queue <- msg:
+			default:
+				s.log.Warn().Str("topic", topic).Int("capacity", maxQueuedMQTTMessages).Msg("dropping Jeedom MQTT message because worker queue is full")
+			}
 		}); err != nil {
 			return err
 		}
 	}
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case msg := <-queue:
+				s.HandleMessage(ctx, msg.topic, msg.payload)
+			}
+		}
+	}()
 	return nil
 }
 

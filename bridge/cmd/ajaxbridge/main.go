@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -38,6 +39,8 @@ func main() {
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "sia-addr", Value: cfg.SIAListenAddr, Usage: "TCP listen address for SIA DC-09", Destination: &cfg.SIAListenAddr, Sources: cli.EnvVars("AJAXBRIDGE_SIA_ADDR", "AJAX2PROM_SIA_ADDR")},
 			&cli.StringFlag{Name: "http-addr", Value: cfg.HTTPAddr, Usage: "HTTP listen address for /metrics", Destination: &cfg.HTTPAddr, Sources: cli.EnvVars("AJAXBRIDGE_HTTP_ADDR", "AJAX2PROM_HTTP_ADDR")},
+			&cli.StringFlag{Name: "http-auth-token", Value: cfg.HTTPAuthToken, Usage: "Optional Bearer token protecting /admin, /api/admin/*, and control routes", Destination: &cfg.HTTPAuthToken, Sources: cli.EnvVars("AJAXBRIDGE_HTTP_AUTH_TOKEN")},
+			&cli.StringFlag{Name: "http-auth-token-file", Value: cfg.HTTPAuthTokenFile, Usage: "Optional file containing the HTTP Bearer auth token", Destination: &cfg.HTTPAuthTokenFile, Sources: cli.EnvVars("AJAXBRIDGE_HTTP_AUTH_TOKEN_FILE")},
 			&cli.StringFlag{Name: "devices-path", Value: cfg.DevicesPath, Usage: "Path to optional device catalog JSON file; empty disables loading", Destination: &cfg.DevicesPath, Sources: cli.EnvVars("AJAXBRIDGE_DEVICES_PATH", "AJAX2PROM_DEVICES_PATH")},
 			&cli.StringSliceFlag{Name: "forward-addr", Value: forwardAddrs, Usage: "Optional upstream SIA TCP address. Repeat flag or use comma-separated AJAXBRIDGE_FORWARD_ADDR for multiple receivers.", Destination: &forwardAddrs, Sources: cli.EnvVars("AJAXBRIDGE_FORWARD_ADDR", "AJAX2PROM_FORWARD_ADDR")},
 			&cli.DurationFlag{Name: "forward-timeout", Value: cfg.ForwardTimeout, Usage: "Timeout for forwarding one SIA frame upstream", Destination: &cfg.ForwardTimeout, Sources: cli.EnvVars("AJAXBRIDGE_FORWARD_TIMEOUT", "AJAX2PROM_FORWARD_TIMEOUT")},
@@ -124,7 +127,12 @@ func configureLogger(cfg config.Config) (zerolog.Logger, error) {
 }
 
 func runHealthcheck(ctx context.Context, probeURL string, timeout time.Duration) error {
-	client := &http.Client{Timeout: timeout}
+	client := &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
 	if err != nil {
 		return err
@@ -134,7 +142,10 @@ func runHealthcheck(ctx context.Context, probeURL string, timeout time.Duration)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return fmt.Errorf("healthcheck %s returned HTTP %d", probeURL, resp.StatusCode)

@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,8 +72,13 @@ type Delivery struct {
 
 func NewManager(store *Store, log zerolog.Logger) *Manager {
 	return &Manager{
-		store:      store,
-		client:     &http.Client{Timeout: 5 * time.Second},
+		store: store,
+		client: &http.Client{
+			Timeout: 5 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 		log:        log,
 		lastValues: make(map[string]any),
 		lastSent:   make(map[string]time.Time),
@@ -181,7 +188,7 @@ func (m *Manager) evaluate(ctx context.Context, event Event, hadPrevious bool) {
 		if !rule.Enabled || !ruleMatchesEvent(rule, event, hadPrevious) || !ruleMatchesArm(rule, event.ArmMode) {
 			continue
 		}
-		if !m.cooldownReady(rule, event.Time) {
+		if !m.claimCooldown(rule, event.Time) {
 			continue
 		}
 		alert := Alert{
@@ -209,11 +216,10 @@ func (m *Manager) evaluate(ctx context.Context, event Event, hadPrevious bool) {
 			}
 			m.record(rule, channel, event, alert.Message, "sent", "")
 		}
-		m.markSent(rule, event.Time)
 	}
 }
 
-func (m *Manager) cooldownReady(rule Rule, now time.Time) bool {
+func (m *Manager) claimCooldown(rule Rule, now time.Time) bool {
 	cooldown, err := time.ParseDuration(firstNonEmpty(rule.Cooldown, "30m"))
 	if err != nil || cooldown < 0 {
 		cooldown = 30 * time.Minute
@@ -221,14 +227,11 @@ func (m *Manager) cooldownReady(rule Rule, now time.Time) bool {
 	key := rule.ID
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	last, ok := m.lastSent[key]
-	return !ok || cooldown == 0 || now.Sub(last) >= cooldown
-}
-
-func (m *Manager) markSent(rule Rule, now time.Time) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.lastSent[rule.ID] = now
+	if last, ok := m.lastSent[key]; ok && cooldown > 0 && now.Sub(last) < cooldown {
+		return false
+	}
+	m.lastSent[key] = now
+	return true
 }
 
 func (m *Manager) deliver(ctx context.Context, channel Channel, alert Alert) error {
@@ -248,16 +251,33 @@ func (m *Manager) deliver(ctx context.Context, channel Channel, alert Alert) err
 	}
 }
 
+func validateChannelURL(kind, id, raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", fmt.Errorf("%s channel %q has no URL", kind, id)
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("%s channel %q has invalid URL: %w", kind, id, err)
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if (scheme != "http" && scheme != "https") || parsed.Host == "" {
+		return "", fmt.Errorf("%s channel %q URL must use http or https with a host", kind, id)
+	}
+	return parsed.String(), nil
+}
+
 func (m *Manager) deliverWebhook(ctx context.Context, channel Channel, alert Alert) error {
-	if strings.TrimSpace(channel.URL) == "" {
-		return fmt.Errorf("webhook channel %q has no URL", channel.ID)
+	targetURL, err := validateChannelURL("webhook", channel.ID, channel.URL)
+	if err != nil {
+		return err
 	}
 	body, err := json.Marshal(alert)
 	if err != nil {
 		return err
 	}
 	method := firstNonEmpty(channel.Method, http.MethodPost)
-	req, err := http.NewRequestWithContext(ctx, method, channel.URL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, targetURL, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -269,7 +289,10 @@ func (m *Manager) deliverWebhook(ctx context.Context, channel Channel, alert Ale
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		_ = resp.Body.Close()
+	}()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("webhook returned HTTP %d", resp.StatusCode)
 	}
@@ -277,10 +300,11 @@ func (m *Manager) deliverWebhook(ctx context.Context, channel Channel, alert Ale
 }
 
 func (m *Manager) deliverNtfy(ctx context.Context, channel Channel, alert Alert) error {
-	if strings.TrimSpace(channel.URL) == "" {
-		return fmt.Errorf("ntfy channel %q has no URL", channel.ID)
+	targetURL, err := validateChannelURL("ntfy", channel.ID, channel.URL)
+	if err != nil {
+		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, channel.URL, strings.NewReader(alert.Message))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, strings.NewReader(alert.Message))
 	if err != nil {
 		return err
 	}
@@ -293,7 +317,10 @@ func (m *Manager) deliverNtfy(ctx context.Context, channel Channel, alert Alert)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+		_ = resp.Body.Close()
+	}()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("ntfy returned HTTP %d", resp.StatusCode)
 	}
@@ -345,6 +372,8 @@ func ruleMatchesEvent(rule Rule, event Event, hadPrevious bool) bool {
 		return event.Kind == "metric" && rule.Metric == event.Metric && hadPrevious && !equalValue(event.PreviousValue, event.Value) && event.HasBool && !event.BoolValue
 	case "control":
 		return event.Kind == "control"
+	case "control_failed":
+		return event.Kind == "control_failed"
 	case "control_on":
 		return event.Kind == "control" && event.Action == "on"
 	case "control_off":

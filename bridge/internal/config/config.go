@@ -17,6 +17,9 @@ type Config struct {
 	SIAListenAddr string
 	// HTTPAddr exposes health, JSON state, Prometheus metrics, admin UI, and debug APIs.
 	HTTPAddr string
+	// HTTPAuthToken / HTTPAuthTokenFile optionally require Bearer auth on admin and control routes.
+	HTTPAuthToken     string
+	HTTPAuthTokenFile string
 	// SIAForwardAddr/SIAForwardAddrs optionally forward valid raw SIA frames to another receiver.
 	SIAForwardAddr  string
 	SIAForwardAddrs []string
@@ -107,6 +110,8 @@ func FromEnv() Config {
 		SourceID:          strings.TrimSpace(envValue("AJAXBRIDGE_SOURCE_ID")),
 		SIAListenAddr:     envString(":8099", "AJAXBRIDGE_SIA_ADDR", "AJAX2PROM_SIA_ADDR"),
 		HTTPAddr:          envString(":8080", "AJAXBRIDGE_HTTP_ADDR", "AJAX2PROM_HTTP_ADDR"),
+		HTTPAuthToken:     strings.TrimSpace(envValue("AJAXBRIDGE_HTTP_AUTH_TOKEN")),
+		HTTPAuthTokenFile: strings.TrimSpace(envValue("AJAXBRIDGE_HTTP_AUTH_TOKEN_FILE")),
 		SIAForwardAddr:    envValue("AJAXBRIDGE_FORWARD_ADDR", "AJAX2PROM_FORWARD_ADDR"),
 		SIAForwardAddrs:   envCSV("AJAXBRIDGE_FORWARD_ADDR", "AJAX2PROM_FORWARD_ADDR"),
 		DevicesPath:       envString("data/devices.json", "AJAXBRIDGE_DEVICES_PATH", "AJAX2PROM_DEVICES_PATH"),
@@ -192,6 +197,9 @@ func (c Config) Validate() error {
 	if c.HTTPAddr == "" {
 		return errors.New("HTTP address is required")
 	}
+	if _, err := c.ResolveHTTPAuthToken(); err != nil {
+		return err
+	}
 	if c.PingInterval <= 0 {
 		return fmt.Errorf("ping interval must be positive: %s", c.PingInterval)
 	}
@@ -258,6 +266,32 @@ func sourceFile(base, sourceID string) string {
 		return ""
 	}
 	return filepath.Join(filepath.Dir(base), sourceID, filepath.Base(base))
+}
+
+func (c Config) ResolveHTTPAuthToken() (string, error) {
+	if token := strings.TrimSpace(c.HTTPAuthToken); token != "" {
+		return token, nil
+	}
+	path := strings.TrimSpace(c.HTTPAuthTokenFile)
+	if path == "" {
+		return "", nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("read HTTP auth token file %q: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("HTTP auth token file %q must be a regular file", path)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read HTTP auth token file %q: %w", path, err)
+	}
+	token := strings.TrimSpace(strings.TrimPrefix(string(raw), "\uFEFF"))
+	if token == "" {
+		return "", fmt.Errorf("HTTP auth token file %q is empty", path)
+	}
+	return token, nil
 }
 
 func (c Config) MQTTEnabled() bool {

@@ -3,6 +3,7 @@ package notifications
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -130,5 +131,72 @@ func TestManagerSendsControlAlert(t *testing.T) {
 	}, nil, state.Snapshot{})
 	if history := manager.History(10); len(history) != 1 || history[0].RuleID != "control_on" {
 		t.Fatalf("history = %#v", history)
+	}
+}
+
+func TestManagerMatchesControlFailedRule(t *testing.T) {
+	store := &Store{cfg: Config{
+		Enabled:  true,
+		Channels: []Channel{{ID: "log", Type: "log"}},
+		Rules: []Rule{{
+			ID:         "control_failed",
+			Name:       "Control failed",
+			Enabled:    true,
+			DeviceSlug: "relay",
+			Condition:  "control_failed",
+			Channels:   []string{"log"},
+			Cooldown:   "0s",
+		}},
+	}}
+	manager := NewManager(store, zerolog.Nop())
+	manager.ObserveJeedomControl(context.Background(), jeedom.ControlResult{
+		DeviceSlug: "relay",
+		Device:     "Relay",
+		Action:     "on",
+	}, errors.New("mqtt unavailable"), state.Snapshot{})
+	if history := manager.History(10); len(history) != 1 || history[0].RuleID != "control_failed" || history[0].EventKind != "control_failed" {
+		t.Fatalf("history = %#v", history)
+	}
+}
+
+func TestManagerDoesNotFollowWebhookRedirects(t *testing.T) {
+	redirected := false
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirected = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	store := &Store{cfg: Config{
+		Enabled:  true,
+		Channels: []Channel{{ID: "hook", Type: "webhook", URL: redirector.URL}},
+		Rules: []Rule{{
+			ID:         "control_on",
+			Name:       "Control on",
+			Enabled:    true,
+			DeviceSlug: "relay",
+			Condition:  "control_on",
+			Channels:   []string{"hook"},
+			Cooldown:   "0s",
+		}},
+	}}
+	manager := NewManager(store, zerolog.Nop())
+	manager.ObserveJeedomControl(context.Background(), jeedom.ControlResult{
+		DeviceSlug: "relay",
+		Device:     "Relay",
+		Action:     "on",
+		Published:  true,
+	}, nil, state.Snapshot{})
+	if redirected {
+		t.Fatal("webhook client followed HTTP redirect")
+	}
+	history := manager.History(10)
+	if len(history) != 1 || history[0].Result != "failed" {
+		t.Fatalf("history = %#v, want failed delivery on 302", history)
 	}
 }

@@ -100,34 +100,58 @@ func (s *Store) Save(ctx context.Context, cfg Config) (Config, error) {
 	cfg = normalizeConfig(cfg)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if strings.TrimSpace(s.path) != "" {
+		if err := writeConfigAtomic(s.path, cfg); err != nil {
+			return Config{}, err
+		}
+	}
 	s.cfg = cfg
-	if strings.TrimSpace(s.path) == "" {
-		return copyConfig(s.cfg), nil
-	}
-	if err := s.saveLocked(); err != nil {
-		return Config{}, err
-	}
 	return copyConfig(s.cfg), nil
 }
 
-func (s *Store) saveLocked() error {
-	data, err := json.MarshalIndent(s.cfg, "", "  ")
+func writeConfigAtomic(path string, cfg Config) error {
+	data, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
-	dir := filepath.Dir(s.path)
+	dir := filepath.Dir(path)
 	if dir != "." && dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	tmpFile, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
+	if err != nil {
 		return err
 	}
-	_ = os.Remove(s.path)
-	return os.Rename(tmp, s.path)
+	tmpPath := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmpFile.Chmod(0o600); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func defaultConfig() Config {

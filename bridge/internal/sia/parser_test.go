@@ -247,6 +247,39 @@ func TestParserRejectsUnexpectedAccount(t *testing.T) {
 	}
 }
 
+func TestParserRejectsPlaintextWhenEncryptionKeyConfigured(t *testing.T) {
+	payload := `"SIA-DCS"0001R0L0#0001[#0001|Nri0/BA001]_12:00:00,04-19-2026`
+	raw := testFrame(payload)
+
+	parser, err := NewParser("0001", true, "0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	evt, _, err := parser.Parse([]byte(raw))
+	if err == nil {
+		t.Fatal("expected plaintext frame to be rejected when encryption key is set")
+	}
+	if evt.ParseStatus != event.ParseStatusDecryptInvalid {
+		t.Fatalf("parse status = %q, want %q", evt.ParseStatus, event.ParseStatusDecryptInvalid)
+	}
+}
+
+func TestParserStrictCRCRejectsMissingCRCPrefix(t *testing.T) {
+	raw := "\n\"SIA-DCS\"0001R0L0#0001[#0001|Nri0/BA001]_12:00:00,04-19-2026\r"
+
+	parser, err := NewParser("0001", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	evt, _, err := parser.Parse([]byte(raw))
+	if err == nil {
+		t.Fatal("expected frame without CRC/length prefix to fail strict CRC")
+	}
+	if evt.ParseStatus != event.ParseStatusCRCInvalid {
+		t.Fatalf("parse status = %q, want %q", evt.ParseStatus, event.ParseStatusCRCInvalid)
+	}
+}
+
 func testFrame(payload string) string {
 	return fmt.Sprintf("\n%s%04X%s\r", CRC16(payload), len(payload), payload)
 }

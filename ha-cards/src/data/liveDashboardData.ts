@@ -229,6 +229,7 @@ export function useDashboardData(
   scope: DashboardScope = EMPTY_DASHBOARD_SCOPE,
 ): DashboardData {
   const [registries, setRegistries] = useState<RegistrySnapshot | null>(null);
+  const [registryRetryAttempt, setRegistryRetryAttempt] = useState(0);
   const [smdIvsSnapshot, setSmdIvsSnapshot] = useState<{
     signature: string;
     counts: RoomSmdIvsCountsByRoom;
@@ -260,6 +261,7 @@ export function useDashboardData(
     }
 
     let active = true;
+    let retryTimer: number | undefined;
 
     void loadRegistries()
       .then((snapshot) => {
@@ -269,15 +271,24 @@ export function useDashboardData(
         setRegistries(snapshot);
       })
       .catch(() => {
-        if (active) {
-          setRegistries(EMPTY_REGISTRIES);
+        if (!active) {
+          return;
         }
+        const delayMs = Math.min(30_000, 2_000 * 2 ** Math.min(registryRetryAttempt, 4));
+        retryTimer = window.setTimeout(() => {
+          if (active) {
+            setRegistryRetryAttempt((attempt) => attempt + 1);
+          }
+        }, delayMs);
       });
 
     return () => {
       active = false;
+      if (retryTimer !== undefined) {
+        window.clearTimeout(retryTimer);
+      }
     };
-  }, [canLoadRegistries, registries]);
+  }, [canLoadRegistries, registries, registryRetryAttempt]);
 
   const registryIndex = useMemo(
     () => buildRegistryIndex(registries ?? EMPTY_REGISTRIES),

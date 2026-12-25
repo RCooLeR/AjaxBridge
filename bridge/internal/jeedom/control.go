@@ -105,8 +105,10 @@ func (c *Controller) Execute(ctx context.Context, deviceSlug, actionName, source
 		result.Account = device.LinkedAccount
 		result.Zone = device.LinkedZone
 	}
-	if !action.Allowed {
-		err := fmt.Errorf("%w: %s", ErrActionDenied, action.DenyReason)
+	allowed, denyReason := controlAllowed(firstNonEmpty(result.DeviceType, action.DeviceType), action.Action)
+	if !action.Allowed || !allowed {
+		reason := firstNonEmpty(denyReason, action.DenyReason, "action denied by control policy")
+		err := fmt.Errorf("%w: %s", ErrActionDenied, reason)
 		c.store.RecordControl(action, source, result.Topic, err)
 		c.observe(ctx, result, err)
 		return result, err

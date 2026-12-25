@@ -2,11 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/RCooLeR/AjaxBridge/internal/devicecatalog"
@@ -24,6 +26,7 @@ const jsonContentType = "application/json; charset=utf-8"
 
 type Server struct {
 	sourceID         string
+	authToken        string
 	addr             string
 	state            *state.Engine
 	store            *store.Store
@@ -46,6 +49,27 @@ func (s *Server) SetSourceID(sourceID string) {
 	s.sourceID = sourceID
 }
 
+// SetAuthToken enables bearer-token authentication on admin and control routes
+// when non-empty. Empty leaves routes open for trusted internal networks.
+func (s *Server) SetAuthToken(token string) {
+	s.authToken = strings.TrimSpace(token)
+}
+
+func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.authToken != "" {
+			header := strings.TrimSpace(r.Header.Get("Authorization"))
+			token, ok := strings.CutPrefix(header, "Bearer ")
+			token = strings.TrimSpace(token)
+			if !ok || len(token) != len(s.authToken) || subtle.ConstantTimeCompare([]byte(token), []byte(s.authToken)) != 1 {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+		}
+		next(w, r)
+	}
+}
+
 func (s *Server) Run(ctx context.Context) error {
 	router := chi.NewRouter()
 	if s.sourceID != "" {
@@ -61,19 +85,19 @@ func (s *Server) Run(ctx context.Context) error {
 	router.Get("/state", s.currentState)
 	router.Get("/events", s.events)
 	router.Get("/devices", s.devicesJSON)
-	router.Get("/admin", s.admin)
+	router.Get("/admin", s.requireAuth(s.admin))
 	router.Get("/admin/logo.png", s.logo)
-	router.Get("/api/admin/bootstrap", s.adminBootstrap)
-	router.Put("/api/admin/devices", s.adminSaveDevices)
-	router.Put("/api/admin/notifications", s.adminSaveNotifications)
-	router.Get("/api/admin/notifications/history", s.adminNotificationHistory)
+	router.Get("/api/admin/bootstrap", s.requireAuth(s.adminBootstrap))
+	router.Put("/api/admin/devices", s.requireAuth(s.adminSaveDevices))
+	router.Put("/api/admin/notifications", s.requireAuth(s.adminSaveNotifications))
+	router.Get("/api/admin/notifications/history", s.requireAuth(s.adminNotificationHistory))
 	if s.jeedom != nil {
 		router.Get("/jeedom/devices", s.jeedomDevices)
 		router.Get("/jeedom/devices/{device_slug}", s.jeedomDevice)
 		router.Get("/jeedom/commands", s.jeedomCommands)
 		router.Get("/jeedom/actions", s.jeedomActions)
 		router.Get("/jeedom/control-audit", s.jeedomControlAudit)
-		router.Post("/jeedom/devices/{device_slug}/control", s.jeedomControl)
+		router.Post("/jeedom/devices/{device_slug}/control", s.requireAuth(s.jeedomControl))
 	}
 	router.Handle("/metrics", s.metricsHandler())
 
@@ -81,6 +105,9 @@ func (s *Server) Run(ctx context.Context) error {
 		Addr:              s.addr,
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	go func() {
@@ -177,6 +204,7 @@ func (s *Server) adminBootstrap(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) adminSaveDevices(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
 	var devices []devicecatalog.Device
 	if err := json.NewDecoder(r.Body).Decode(&devices); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -202,6 +230,7 @@ func (s *Server) adminSaveNotifications(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "notifications are not configured", http.StatusServiceUnavailable)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
 	var cfg notifications.Config
 	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -267,13 +296,15 @@ func (s *Server) jeedomControl(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Jeedom controls are disabled", http.StatusServiceUnavailable)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	var body struct {
 		Action string `json:"action"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	if body.Action == "" {
-		body.Action = r.URL.Query().Get("action")
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid JSON control payload", http.StatusBadRequest)
+		return
 	}
+	body.Action = strings.TrimSpace(body.Action)
 	if body.Action == "" {
 		http.Error(w, "missing action", http.StatusBadRequest)
 		return

@@ -118,14 +118,15 @@ func (c *Catalog) Replace(ctx context.Context, devices []Device) ([]Device, erro
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.devices = make([]Device, len(devices))
-	copy(c.devices, devices)
-	c.rebuildIndexes()
+	next := make([]Device, len(devices))
+	copy(next, devices)
 	if c.path != "" {
-		if err := c.saveLocked(); err != nil {
+		if err := writeDevicesAtomic(c.path, next); err != nil {
 			return nil, err
 		}
 	}
+	c.devices = next
+	c.rebuildIndexes()
 	out := make([]Device, len(c.devices))
 	copy(out, c.devices)
 	return out, nil
@@ -184,12 +185,17 @@ func (c *Catalog) UpsertFromEvent(ctx context.Context, evt event.Normalized) (Up
 			LastEventName:  evt.EventName,
 			LastSignal:     evt.Signal,
 		}
-		c.devices = append(c.devices, device)
+		next := append(append([]Device(nil), c.devices...), device)
+		if err := writeDevicesAtomic(c.path, next); err != nil {
+			return UpsertResult{}, err
+		}
+		c.devices = next
 		c.rebuildIndexes()
-		return UpsertResult{Device: device, Created: true}, c.saveLocked()
+		return UpsertResult{Device: device, Created: true}, nil
 	}
 
 	device := c.devices[index]
+	device.Events = append([]string(nil), device.Events...)
 	changed := false
 	if device.Partition == "" && evt.Partition != "" {
 		device.Partition = evt.Partition
@@ -227,9 +233,14 @@ func (c *Catalog) UpsertFromEvent(ctx context.Context, evt event.Normalized) (Up
 	if !changed {
 		return UpsertResult{Device: device}, nil
 	}
-	c.devices[index] = device
+	next := append([]Device(nil), c.devices...)
+	next[index] = device
+	if err := writeDevicesAtomic(c.path, next); err != nil {
+		return UpsertResult{}, err
+	}
+	c.devices = next
 	c.rebuildIndexes()
-	return UpsertResult{Device: device, Updated: true}, c.saveLocked()
+	return UpsertResult{Device: device, Updated: true}, nil
 }
 
 func (c *Catalog) rebuildIndexes() {
@@ -267,25 +278,50 @@ func (c *Catalog) findDeviceIndex(account, zone, deviceID string) (int, bool) {
 	return -1, false
 }
 
-func (c *Catalog) saveLocked() error {
-	data, err := json.MarshalIndent(c.devices, "", "  ")
+func writeDevicesAtomic(path string, devices []Device) error {
+	data, err := json.MarshalIndent(devices, "", "  ")
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
 
-	dir := filepath.Dir(c.path)
+	dir := filepath.Dir(path)
 	if dir != "." && dir != "" {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
 	}
-	tmp := c.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	tmpFile, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
+	if err != nil {
 		return err
 	}
-	_ = os.Remove(c.path)
-	return os.Rename(tmp, c.path)
+	tmpPath := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmpFile.Chmod(0o644); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func key(account, zone, device string) string {

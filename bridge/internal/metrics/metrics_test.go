@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RCooLeR/AjaxBridge/internal/event"
 	"github.com/RCooLeR/AjaxBridge/internal/jeedom"
 	"github.com/RCooLeR/AjaxBridge/internal/state"
 	"github.com/prometheus/client_golang/prometheus"
@@ -227,5 +228,24 @@ func TestGoSchedulerMetrics(t *testing.T) {
 		if !found[name] {
 			t.Errorf("runtime metric %q was not registered", name)
 		}
+	}
+}
+
+func TestObserveEventBoundsInvalidParseLabels(t *testing.T) {
+	registry := prometheus.NewRegistry()
+	m := New(registry)
+	m.ObserveEvent(event.Normalized{
+		Account:     "UNTRUSTED_9999",
+		EventCode:   "XX",
+		EventClass:  event.ClassUnknown,
+		ParseStatus: event.ParseStatusCRCInvalid,
+	})
+	expected := `
+# HELP ajax_sia_events_total Total SIA events received from Ajax hubs.
+# TYPE ajax_sia_events_total counter
+ajax_sia_events_total{account="invalid",event_class="invalid",event_code="invalid",parse_status="crc_invalid"} 1
+`
+	if err := testutil.GatherAndCompare(registry, strings.NewReader(expected), "ajax_sia_events_total"); err != nil {
+		t.Fatal(err)
 	}
 }

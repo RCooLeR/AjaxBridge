@@ -137,7 +137,13 @@ func validateFrame(frame *Frame, strictCRC bool) error {
 			return fmt.Errorf("frame length mismatch: got %d, expected %d", len(frame.Payload), expected)
 		}
 	}
-	if strictCRC && frame.CRC != "" {
+	if strictCRC {
+		if frame.CRC == "" {
+			return fmt.Errorf("CRC header is required in strict CRC mode")
+		}
+		if frame.Length == "" {
+			return fmt.Errorf("frame length header is required in strict CRC mode")
+		}
 		calculated := CRC16(frame.Payload)
 		if calculated != frame.CRC {
 			return fmt.Errorf("CRC mismatch: got %s, calculated %s", frame.CRC, calculated)
@@ -163,6 +169,9 @@ func (p *Parser) extractContent(frame *Frame) (string, []event.XDataEntry, strin
 		}
 		return splitPlainContent(plain)
 	}
+	if len(p.aesKey) > 0 {
+		return "", nil, "", fmt.Errorf("unencrypted SIA frame rejected because encryption key is configured")
+	}
 
 	close := strings.Index(rest, "]")
 	if close < 0 {
@@ -175,10 +184,16 @@ func (p *Parser) extractContent(frame *Frame) (string, []event.XDataEntry, strin
 func splitPlainContent(value string) (string, []event.XDataEntry, string, error) {
 	close := strings.Index(value, "]")
 	if close < 0 {
-		return value, nil, "", nil
+		return "", nil, "", fmt.Errorf("decrypted payload has no data closing bracket")
+	}
+	content := value[:close]
+	for i := 0; i < len(content); i++ {
+		if content[i] < 0x20 || content[i] > 0x7e {
+			return "", nil, "", fmt.Errorf("decrypted payload contains non-printable bytes")
+		}
 	}
 	xdata, trailer := parseXDataTrailer(value[close+1:])
-	return value[:close], xdata, trailer, nil
+	return content, xdata, trailer, nil
 }
 
 func parseContent(normalized *event.Normalized, content string) {
