@@ -169,9 +169,6 @@ func (p *Parser) extractContent(frame *Frame) (string, []event.XDataEntry, strin
 		}
 		return splitPlainContent(plain)
 	}
-	if len(p.aesKey) > 0 {
-		return "", nil, "", fmt.Errorf("unencrypted SIA frame rejected because encryption key is configured")
-	}
 
 	close := strings.Index(rest, "]")
 	if close < 0 {

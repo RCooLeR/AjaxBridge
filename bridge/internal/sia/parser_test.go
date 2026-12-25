@@ -247,7 +247,7 @@ func TestParserRejectsUnexpectedAccount(t *testing.T) {
 	}
 }
 
-func TestParserRejectsPlaintextWhenEncryptionKeyConfigured(t *testing.T) {
+func TestParserAllowsPlaintextWhenEncryptionKeyConfigured(t *testing.T) {
 	payload := `"SIA-DCS"0001R0L0#0001[#0001|Nri0/BA001]_12:00:00,04-19-2026`
 	raw := testFrame(payload)
 
@@ -256,11 +256,14 @@ func TestParserRejectsPlaintextWhenEncryptionKeyConfigured(t *testing.T) {
 		t.Fatal(err)
 	}
 	evt, _, err := parser.Parse([]byte(raw))
-	if err == nil {
-		t.Fatal("expected plaintext frame to be rejected when encryption key is set")
+	if err != nil {
+		t.Fatalf("expected plaintext frame to remain accepted when encryption key is set, got: %v", err)
 	}
-	if evt.ParseStatus != event.ParseStatusDecryptInvalid {
-		t.Fatalf("parse status = %q, want %q", evt.ParseStatus, event.ParseStatusDecryptInvalid)
+	if evt.Encrypted {
+		t.Fatal("expected Encrypted = false for plaintext SIA-DCS frame")
+	}
+	if evt.EventCode != "BA" {
+		t.Fatalf("event code = %q, want BA", evt.EventCode)
 	}
 }
 
