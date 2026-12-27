@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 2.1.3 - 2026-12-27
+
+Upgrade and rollback guidance: [2.1.3 release notes](bridge/docs/releases/2.1.3.md).
+
+- Harden the SIA server, notifications store and delivery manager, Jeedom sync, cache persistence and controls, HTTP API and admin inputs, Prometheus metrics, device catalog handling, and Home Assistant card data normalization.
+- Accept plaintext SIA DC-09 frames even when `AJAXBRIDGE_SIA_AES_KEY` is configured while keeping strict validation and bounds checks on encrypted `*SIA-DCS` frames.
+- Update Go to 1.27.5 (including standard-library security fixes for CVE-2026-97044, CVE-2026-97047–97050, and CVE-2026-97053), `gorilla/websocket` for GO-2026-6278, `golang.org/x/net` to 0.65.0, `paho.mqtt.golang` to 1.5.2, `urfave/cli/v3` to 3.17.0, `prometheus/common` to 0.75.0, `govulncheck` to 1.11.0, and compatible Go modules.
+- Update the Home Assistant card package to 2.1.3 on Node.js 24.24.0 LTS and npm 12.2.3, with TypeScript 7.1.2, Vite 8.4.6, `@vitejs/plugin-react` 6.4.0, Rolldown 1.6.0, Oxlint 1.99.0, `oxlint-tsgolint` 7.1.2000, `@types/node` 24.19.5, and `@types/react` 19.3.4.
+- Update digest-pinned container bases to `golang:1.27.5-alpine3.25`, `alpine:3.25.1`, and refreshed `jeedom/jeedom:4.6-bookworm` (Jeedom 4.6.2, PHP 8.2.35), while keeping `linux/amd64` and `linux/arm64` builds.
+- Update CI and release tooling to `actions/setup-node` 7.2.0, `actions/setup-go` 7.1.0, GoReleaser 2.20.7, Trivy 0.77.0 (fixing `vuln-type` input), Syft 1.58.0, and Cosign 3.1.7.
+- Preserve device mappings, MQTT topics, Home Assistant identities, source isolation, and stored state formats; no migration is required from 2.1.2.
+
 ## 2.1.2 - 2026-11-11
 
 Upgrade and rollback guidance: [2.1.2 release notes](bridge/docs/releases/2.1.2.md).

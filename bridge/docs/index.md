@@ -7,6 +7,7 @@
 
 ## Releases and Upgrades
 
+- [2.1.3](./releases/2.1.3.md): bridge and card hardening, plaintext SIA fallback with AES key configured, Go 1.27.5 / Alpine 3.25.1 / card toolchain updates, upgrade steps without identity or data migration.
 - [2.1.2](./releases/2.1.2.md): dependency and security maintenance, refreshed images and cards, upgrade steps without identity or data migration.
 - [2.1.1](./releases/2.1.1.md): dependency fixes, MQTT recovery, isolated installations, dashboard corrections, and Jeedom MySQL 8.4 upgrade steps.
 - [2.1.0](./releases/2.1.0.md): changes since 2.0.1, electrical unit and history migration, unknown states and controls, tooling, Jeedom patch packaging, upgrade checks, and rollback.

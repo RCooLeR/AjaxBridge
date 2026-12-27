@@ -12,6 +12,14 @@ It is useful when you want one lightweight container to feed monitoring, dashboa
 
 ## [Changelog](https://github.com/RCooLeR/AjaxBridge/blob/master/CHANGELOG.md)
 
+### 2.1.3 - 2026-12-27
+
+- Hardened the SIA server, notifications store/manager, Jeedom sync and controls, HTTP API/admin inputs, metrics, and card data normalization.
+- Accepted plaintext SIA DC-09 frames when `AJAXBRIDGE_SIA_AES_KEY` is configured while keeping strict checks on encrypted `*SIA-DCS` frames.
+- Updated Go to 1.27.5 with security fixes (`gorilla/websocket`, `golang.org/x/net` 0.65.0), refreshed Go dependencies, and updated the Alpine runtime to 3.25.1.
+- Updated the card toolchain (Node.js 24.24.0, TypeScript 7.1.2, Vite 8.4.6) and release tooling; no migration required from 2.1.2.
+- [2.1.3 release notes](https://github.com/RCooLeR/AjaxBridge/blob/master/bridge/docs/releases/2.1.3.md)
+
 ### 2.1.2 - 2026-11-11
 
 - Updated Go to 1.27.4, including the `net/http` fix for CVE-2026-97054, and refreshed Go dependencies.
@@ -19,15 +27,6 @@ It is useful when you want one lightweight container to feed monitoring, dashboa
 - Updated the card toolchain (Node.js 24.22.2, React 19.3.1, Vite 8.3.6).
 - No migration from 2.1.1: device mappings, MQTT topics, Home Assistant identities and stored state formats are unchanged.
 - [2.1.2 release notes](https://github.com/RCooLeR/AjaxBridge/blob/master/bridge/docs/releases/2.1.2.md)
-
-### 2.1.1 - 2026-10-12
-
-- MQTT discovery and cached state are republished after Home Assistant announces it is online, without replaying actuator commands.
-- Added an opt-in source ID that isolates additional installations: separate data paths, MQTT and Home Assistant identities, Prometheus labels and dashboard filters.
-- Added an optional Jeedom Docker runtime with an external MySQL 8.4 server.
-- A Transmitter's physical-input events are published as a generic `input_alarm` binary state.
-- Updated Go to 1.27.2 and Vite to 8.3.3 with their security fixes.
-- [2.1.1 release notes](https://github.com/RCooLeR/AjaxBridge/blob/master/bridge/docs/releases/2.1.1.md)
 
 Full history: [CHANGELOG.md](https://github.com/RCooLeR/AjaxBridge/blob/master/CHANGELOG.md) · [GitHub Releases](https://github.com/RCooLeR/AjaxBridge/releases)
 
