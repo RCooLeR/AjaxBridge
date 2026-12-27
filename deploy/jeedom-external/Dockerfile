@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # This exact official image is client-only: PHP 8.2 / Jeedom 4.6.2 on Bookworm.
-FROM jeedom/jeedom:4.6-bookworm@sha256:a84fc9b54902a8264d5281da18e7ecd2b8a0a3c6d5957a0b674a2f44eec9d0e6
+FROM jeedom/jeedom:4.6-bookworm@sha256:fd70a28b172fd4184dd77ce848839c3e1f61edce332fbf9fd0092ee85431d6f4
 
 USER root
 ENV DATABASE=0 \
