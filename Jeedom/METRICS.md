@@ -2,7 +2,7 @@
 
 Socket power safety in bundle 2026.10.09.1: only finite numeric cached current/voltage and a finite product update power. Invalid readings preserve prior power and do not abort following callbacks; measured zero remains valid. Existing command scaling is used exactly once. No Socket templates, formulas, IDs or history are changed.
 
-Цей документ описує телеметрію, яку містить пакет у каталозі `Jeedom`. Джерело — плагін Ajax System після коміту `af5a742`, доповнений локальною телеметрією Hub 2 Plus у комплекті `2026.10.06.1`; зміни порівнюються з початковим станом `0ee0a70`.
+Цей документ описує телеметрію, яку містить пакет у каталозі `Jeedom`. Джерело — плагін Ajax System після коміту `2070585`, доповнений локальною телеметрією Hub 2 Plus у комплекті `2026.10.06.1`; зміни порівнюються з початковим станом `2573d70`.
 
 Пакет містить **41 JSON-шаблон пристроїв і 3 PHP-файли**: 30 нових шаблонів, 10 розширених і додатково `Transmitter.json`, у якому температура вже була додана до початкового коміту. PHP-файли: `core/class/ajaxSystem.class.php`, `core/php/jeeAjaxSystem.php` та `plugin_info/install.php`.
 
@@ -173,7 +173,7 @@ JSON-шаблон не реєструє кнопку в Ajax і не змушу�
 
 Це показання пристрою, а не результат припущення після натискання On/Off у Jeedom.
 
-**`Relay.json` не входить до пакета:** наявна команда `realState` отримує нову поведінку через оновлений PHP. **`Socket.json` і `SOCKET.json` також не входять до пакета:** розширення цього перетворення на розетки у версію `af5a742` не включене.
+**`Relay.json` не входить до пакета:** наявна команда `realState` отримує нову поведінку через оновлений PHP. **`Socket.json` і `SOCKET.json` також не входять до пакета:** розширення цього перетворення на розетки у версію `2070585` не включене.
 
 ## Батарея, вкладені поля та списки
 

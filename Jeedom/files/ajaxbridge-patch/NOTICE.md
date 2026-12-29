@@ -52,9 +52,9 @@ modified program. See the bundle's LICENSING.md for evidence and details.
 - Relay.json and Socket templates are not replaced. Relay uses the new shared
   parser. Socket power skips invalid cached values/overflow without a second scale.
 
-Local baseline: 0ee0a700a0f1d5fa578e0e51a762a15e98daeb69.
-Telemetry commit: 92fee87fdc1762fd6143de6b4fd6c2ee3cd8ae2a.
-State commit: af5a742706f7185a4b018e94671d1b7ed8b0e731.
+Local baseline: 2573d70fee48a69d1f5e31a2272b8c5f8c39fffd.
+Telemetry commit: cadc40f5a9933aa79180a82c1b77bad3601afc2e.
+State commit: 20705851d02203758392ec23aa82ff87966e711c.
 These identify a local source tracker, not official Jeedom release tags.
 The package also normalizes text line endings to LF and adds modification
 notices. The WallSwitch unit correction and 2026.10.06.1 Hub 2 Plus channel
